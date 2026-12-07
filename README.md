@@ -38,7 +38,7 @@ decides which of four skills it needs (at most two), runs them, and returns a si
 
 ```bash
 git clone https://github.com/sobhansalimy/i4twins-agent.git && cd i4twins-agent
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+py -3.12 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev,ui]"
 cp .env.example .env                                  # put your free OpenRouter key in .env
 ```
