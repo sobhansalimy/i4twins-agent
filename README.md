@@ -16,9 +16,7 @@ decides which of four skills it needs (at most two), runs them, and returns a si
 | `calculator` | Math via a **deterministic AST evaluator**; the LLM only extracts the expression, it never computes |
 | `general_chat` | Greetings, small talk and anything outside the other three |
 
-<!-- Add your screenshot here, e.g.:
-![Streamlit demo](docs/images/streamlit-demo.png)
--->
+
 
 ### Highlights
 
@@ -183,8 +181,8 @@ script with `python eval/run_eval.py` (see its options) to reproduce or extend t
 │   ├── prompts/             # versioned prompts (router, summarizer, translator, chat, calculator)
 │   ├── skills/              # one module per skill + fallback + SkillRequest
 │   └── tools/               # safe_math.py (AST evaluator), numerals.py (Persian digits)
-├── tests/                   # offline tests with a scripted fake LLM
-└── docs/README.fa.md        # detailed Persian documentation
+└── tests/                   # offline tests with a scripted fake LLM
+
 ```
 
 ### Design decisions
@@ -200,7 +198,7 @@ script with `python eval/run_eval.py` (see its options) to reproduce or extend t
 - **Deterministic where possible.** Digit conversion, Persian number formatting and math evaluation happen in code,
   never in the LLM.
 
-More detail (prompt-engineering notes, calculator rules, assumptions) is in [`docs/README.fa.md`](docs/README.fa.md).
+
 
 ### Prompt engineering example: factual preservation in Summarizer
 
@@ -286,9 +284,6 @@ were reviewed and carried out by the author.
 | `calculator` | محاسبه با **ارزیاب AST قطعی**؛ مدل زبانی فقط عبارت را استخراج می‌کند و هرگز عدد حدس نمی‌زند |
 | `general_chat` | سلام و احوال‌پرسی، گفت‌وگوی عمومی و هر چیز خارج از سه مهارت دیگر |
 
-<!-- اسکرین‌شات خود را اینجا اضافه کنید، مثلاً:
-![دموی Streamlit](docs/images/streamlit-demo.png)
--->
 
 ### ویژگی‌های کلیدی
 
@@ -466,8 +461,7 @@ python scripts/smoke_live.py all   # optional live checks against the real model
 │   ├── prompts/             # versioned prompts
 │   ├── skills/              # one module per skill + fallback
 │   └── tools/               # safe_math.py, numerals.py
-├── tests/                   # offline tests (fake LLM)
-└── docs/README.fa.md        # detailed Persian docs
+└── tests/                   # offline tests (fake LLM)
 ```
 
 </div>
@@ -493,7 +487,7 @@ python scripts/smoke_live.py all   # optional live checks against the real model
 - **ترمیم خروجی به‌جای اعمال schema:** نقطه‌ی پایانیِ رایگان JSON mode دارد ولی schema را اعمال نمی‌کند؛ پس schema در پرامپت می‌آید، Pydantic اعتبارسنجی می‌کند و مدل یک فرصت برای اصلاح دارد.
 - **قطعی‌بودن تا جای ممکن:** تبدیل ارقام، قالب‌بندی اعداد فارسی و ارزیابی ریاضی در کد انجام می‌شود، نه در LLM.
 
-جزئیات بیشتر (نکات مهندسی پرامپت، قواعد ماشین‌حساب، فرضیات) در [`docs/README.fa.md`](docs/README.fa.md) است.
+
 
 ### نمونه مهندسی پرامپت: حفظ اطلاعات در خلاصه‌ساز
 
