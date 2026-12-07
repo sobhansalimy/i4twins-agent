@@ -6,6 +6,7 @@
 venv/
 .venv/
 
+
 # Python cache
 __pycache__/
 *.py[cod]
@@ -33,3 +34,5 @@ smoke_output.txt
 # OS
 .DS_Store
 Thumbs.db
+
+docs/

@@ -146,7 +146,7 @@ python scripts/smoke_live.py all   # optional live checks against the real model
 
 ### Evaluation
 
-Live evaluation was run with `google/gemma-4-31b-it:free`.
+Live evaluation was run with `openai/gpt-oss-120b`.
 
 | Run | Cases | Overall pass | Routing accuracy | Avg latency | Avg LLM calls |
 |---|---:|---:|---:|---:|---:|
@@ -265,7 +265,7 @@ run or that the refined prompt caused the recorded `v1` result.
 
 ### AI assistance disclosure
 
-AI coding assistants were used during development for support with implementation, debugging,
+Claude AI coding assistant were used during development for support with implementation, debugging,
 and documentation. The final architecture, code integration, testing, and project decisions
 were reviewed and carried out by the author.
 
@@ -426,7 +426,7 @@ python scripts/smoke_live.py all   # optional live checks against the real model
 
 ### ارزیابی
 
-ارزیابی زنده با مدل `google/gemma-4-31b-it:free` انجام شده است.
+ارزیابی زنده با مدل `openai/gpt-oss-120b` انجام شده است.
 
 | اجرا | تعداد نمونه | موفقیت کلی | دقت مسیریابی | میانگین زمان | میانگین فراخوانی LLM |
 |---|---:|---:|---:|---:|
@@ -556,7 +556,7 @@ Text:
 
 ###  استفاده از هوش مصنوعی
 
-در فرایند توسعه، از دستیارهای کدنویسی هوش مصنوعی برای کمک در پیاده‌سازی، رفع خطا و
+در فرایند توسعه، از دستیار کدنویسی کلاد برای کمک در پیاده‌سازی، رفع خطا و
 مستندسازی استفاده شده است. طراحی نهایی، یکپارچه‌سازی کد، آزمون‌ها و تصمیم‌های پروژه
 توسط نویسنده بررسی و انجام شده‌اند.
 
