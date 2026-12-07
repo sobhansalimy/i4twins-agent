@@ -103,6 +103,121 @@ flowchart LR
 4. **Fallback** – empty/too-long input and clarifications cost **zero** LLM calls; low confidence or a broken router
    response gets a best-effort `general_chat` reply.
 
+### Router contract and graph state
+
+The router returns a Pydantic-validated `RouterDecision` with:
+
+- `user_language`: the user's language as an ISO 639-1 code (for example, `fa`)
+- `reasoning`: a short explanation of the routing choice
+- `steps`: an ordered plan containing at most two steps. Each step carries `skill`, `instruction`,
+  `input_text`, `use_previous_output`, and `target_language`
+- `confidence`: a value between `0` and `1`
+- `needs_clarification` and `clarification_question`
+
+The schema enforces these constraints:
+
+- A plan contains no more than two steps, and a skill can appear at most once.
+- The first step cannot consume a previous step's output.
+- Two independent steps must each provide their own `input_text`.
+- A clarification request must include a question and cannot coexist with executable steps.
+
+The graph state (`AgentState`) keeps the original request and execution progress separate:
+
+| Field | Purpose |
+|---|---|
+| `user_prompt` | Original user message, unchanged |
+| `decision` | Validated `RouterDecision` |
+| `fallback_reason` | Why execution was routed to fallback, when applicable |
+| `step_index` | Index of the next step to execute |
+| `outputs` | Accumulated `StepResult` items, using an append reducer |
+| `final_answer` | Final response returned to the user |
+
+Each skill receives a typed `SkillRequest` containing the relevant prompt, router instruction,
+target text, chain flag, user language, and translation target language.
+
+### Multi-skill execution
+
+**Chained execution** is used when the output of one skill is the input to the next. For example,
+“summarize this and translate it into English” runs `summarizer → translator`. The router sets
+`use_previous_output=true` for the second step. That step receives only the previous result and
+the router's instruction—not the original raw prompt—so the translator works on the summary
+rather than accidentally translating the source text. The final answer is the last step's output.
+
+Supported examples include summarize → translate, translate → summarize, and calculate → translate.
+
+**Independent execution** is used when the user asks for separate tasks, such as translating
+“Good morning” and calculating `15*7`. The router supplies a distinct `input_text` for each step.
+Both steps run, and their outputs are combined into a numbered, labeled response in the user's
+language.
+
+Steps currently run sequentially, including independent ones. Parallel execution is deliberately
+not used in this prototype: it would be incorrect for chained tasks, and the expected latency
+benefit for independent tasks is small. A production version could use LangGraph fan-out for
+independent steps.
+
+### Safe calculator details
+
+The LLM does not perform arithmetic. It may extract an expression from a word problem; a
+deterministic AST evaluator performs the calculation. Direct mathematical expressions use a
+fast path and are sent to the evaluator without an extraction call whenever possible.
+
+Input normalization supports Persian and Arabic-Indic digits, decimal/thousands separators,
+common mathematical symbols, Persian and English operator words, percentages, and ZWNJ
+(word-joiner) variants.
+
+The AST evaluator uses a whitelist. Supported operators are `+`, `-`, `*`, `/`, and `**`,
+along with unary signs. Supported functions are `sqrt`, `cbrt`, `pow`, `abs`, `round`,
+`floor`, `ceil`, `log`, `ln`, and `log10`; constants are `pi` and `e`.
+Other syntax—including strings, lambdas, comparisons, floor division (`//`), and modulo
+(`%` as a remainder operator)—is rejected. No raw Python `eval` is used.
+
+| DoS guard | Limit |
+|---|---:|
+| Expression length | 200 characters |
+| AST node count | 100 |
+| Integer exponent | 10,000, with a digit-count estimate before evaluation |
+| Absolute result size | `1e300`, checked after each operation |
+
+Errors such as division by zero, malformed expressions, invalid function domains, and oversized
+results are returned as defined error codes with user-facing messages rather than uncaught
+evaluation exceptions. Integer results remain exact; decimal results are formatted to 12
+significant digits. Persian-facing output uses Persian digits and decimal separators.
+
+Known calculator exclusions include modulo, floor division, trigonometric functions, and variables.
+The tool does not itself remove ASCII thousands separators such as `1,000`; expression extraction
+may normalize these in word-problem requests.
+
+### Failure handling and design assumptions
+
+- Empty input and input exceeding `MAX_INPUT_CHARS` are rejected before an LLM call.
+- A clarification request returns the router's question without another LLM call.
+- `no_skill`, low-confidence, and invalid-router-output cases use a best-effort `general_chat`
+  fallback. Confidence is treated as an uncalibrated signal; clarification and an empty plan
+  are the primary routing conditions.
+- Router output is validated with Pydantic. If it is invalid, the model gets one repair attempt;
+  a second invalid response is sent to fallback.
+- Network errors and rate limits are retried with exponential backoff. If the service remains
+  unavailable, the user receives a bilingual availability message.
+- An empty model response is retried once. Unexpected errors are logged and converted to a
+  short user-facing message; the CLI/UI interaction loop remains available.
+
+Current behavior assumptions:
+
+1. If no translation target is specified, Persian is translated to English; other source languages
+   are translated to Persian.
+2. The default summary is 2–4 sentences, or 3–5 bullets for multi-topic input, and is shorter
+   than the source.
+3. Calculate → translate is a valid chain. Nonsensical chains such as summarize → calculator
+   are not planned; if no expression can be extracted, the calculator returns a clear message.
+4. The response language follows the user's language, except that a translation skill returns
+   the requested target language.
+5. Calculator output uses Persian numerals for Persian-language users.
+6. Each request is independent; there is no conversational memory. Input is accepted through
+   the CLI prompt, a UTF-8 file, stdin, or the interactive loop.
+7. The input limit defaults to 8,000 characters and is configurable.
+8. Calculations requiring external/live data (for example, current exchange rates or prices) are
+   routed to `general_chat`, not treated as calculator expressions.
+
 #### Example requests
 
 | Prompt | Expected route |
@@ -377,6 +492,116 @@ flowchart LR
 3. **نهایی‌سازی:** یک گام ← خروجی همان؛ زنجیره‌ای ← خروجی آخر؛ مستقل ← هر دو خروجی، شماره‌دار و برچسب‌دار به زبان کاربر (نمونه‌ی قالب خروجی در بخش انگلیسی بالا آمده است).
 4. **Fallback:** ورودی خالی/بلند و شفاف‌سازی **صفر** فراخوانی LLM مصرف می‌کنند؛ اطمینان پایین یا خروجی خراب مسیریاب با `general_chat` پاسخ تلاش‌محور می‌گیرد.
 
+### قرارداد مسیریاب و وضعیت گراف
+
+مسیریاب یک `RouterDecision` می‌سازد که با Pydantic اعتبارسنجی می‌شود:
+
+- `user_language`: زبان کاربر با کد ISO 639-1 (برای نمونه `fa`)
+- `reasoning`: توضیح کوتاه درباره‌ی تصمیم مسیریابی
+- `steps`: برنامه‌ی مرتب‌شده با حداکثر دو گام؛ هر گام شامل `skill`، `instruction`،
+  `input_text`، `use_previous_output` و `target_language` است
+- `confidence`: عددی بین `0` و `1`
+- `needs_clarification` و `clarification_question`: وضعیت و متن سؤال شفاف‌سازی
+
+اسکیما این محدودیت‌ها را اعمال می‌کند:
+
+- برنامه حداکثر دو گام دارد و هر مهارت فقط یک‌بار می‌تواند ظاهر شود.
+- گام اول نمی‌تواند از خروجی گام قبلی استفاده کند.
+- در حالت مستقل، هر دو گام باید `input_text` جداگانه داشته باشند.
+- درخواست شفاف‌سازی باید سؤال داشته باشد و هم‌زمان نمی‌تواند گام اجرایی داشته باشد.
+
+وضعیت گراف (`AgentState`) پیام اصلی و پیشرفت اجرا را جداگانه نگه می‌دارد:
+
+| فیلد | کاربرد |
+|---|---|
+| `user_prompt` | پیام اصلی کاربر، بدون تغییر |
+| `decision` | خروجی اعتبارسنجی‌شده‌ی `RouterDecision` |
+| `fallback_reason` | دلیل رفتن به fallback، در صورت وجود |
+| `step_index` | اندیس گامی که باید اجرا شود |
+| `outputs` | خروجی‌های انباشته‌شده‌ی `StepResult` با reducer از نوع افزودن |
+| `final_answer` | پاسخ نهایی کاربر |
+
+هر مهارت یک `SkillRequest` تایپ‌شده می‌گیرد که پیام مرتبط، دستور مسیریاب، متن هدف،
+پرچم زنجیره‌ای بودن، زبان کاربر و زبان مقصد ترجمه را در بر می‌گیرد.
+
+### جزئیات اجرای چندمهارتی
+
+**اجرای زنجیره‌ای** زمانی استفاده می‌شود که خروجی یک مهارت ورودی مهارت بعدی باشد.
+برای مثال، «این متن را خلاصه کن و به انگلیسی ترجمه کن» مسیر
+`summarizer → translator` را اجرا می‌کند. مسیریاب برای گام دوم
+`use_previous_output=true` قرار می‌دهد. این گام فقط خروجی قبلی و دستور مسیریاب را دریافت
+می‌کند، نه متن خام درخواست اصلی؛ بنابراین مترجم خلاصه را ترجمه می‌کند، نه متن منبع را.
+پاسخ نهایی در این حالت فقط خروجی آخرین گام است.
+
+نمونه‌های زنجیره‌ی پشتیبانی‌شده: خلاصه‌سازی → ترجمه، ترجمه → خلاصه‌سازی و محاسبه → ترجمه.
+
+**اجرای مستقل** برای درخواست‌هایی است که چند کار جدا دارند؛ مثلاً ترجمه‌ی عبارت
+«Good morning» و محاسبه‌ی `15*7`. مسیریاب برای هر گام `input_text` جداگانه می‌سازد.
+هر دو گام اجرا می‌شوند و خروجی‌ها به زبان کاربر، شماره‌دار و برچسب‌دار ترکیب می‌شوند.
+
+در نسخه‌ی فعلی همه‌ی گام‌ها، حتی گام‌های مستقل، ترتیبی اجرا می‌شوند. اجرای موازی برای
+زنجیره‌ها نادرست است و سود زمانی موازی‌سازی گام‌های مستقل در این نمونه‌ی اولیه محدود است.
+در نسخه‌ی production می‌توان برای گام‌های مستقل از fan-out در LangGraph استفاده کرد.
+
+### جزئیات ماشین‌حساب ایمن
+
+مدل زبانی محاسبه نمی‌کند؛ در صورت نیاز فقط عبارت را از مسئله‌ی کلامی استخراج می‌کند و
+ارزیاب قطعی AST محاسبه را انجام می‌دهد. عبارت‌های ریاضی مستقیم، در صورت امکان، از مسیر سریع
+و بدون فراخوانی استخراجگر عبور می‌کنند.
+
+نرمال‌سازی ورودی از ارقام فارسی و عربی-هندی، جداکننده‌های اعشار و هزارگان، نمادهای رایج
+ریاضی، واژه‌های عملگر فارسی و انگلیسی، درصد و شکل‌های دارای نیم‌فاصله پشتیبانی می‌کند.
+
+ارزیاب AST از فهرست سفید استفاده می‌کند. عملگرهای مجاز `+`، `-`، `*`، `/` و `**` و
+علامت‌های یکانی هستند. توابع مجاز `sqrt`، `cbrt`، `pow`، `abs`، `round`، `floor`،
+`ceil`، `log`، `ln` و `log10` و ثابت‌های مجاز `pi` و `e` هستند.
+سایر ساختارها، از جمله رشته، lambda، مقایسه، تقسیم صحیح (`//`) و باقی‌مانده (`%`)، رد
+می‌شوند. از `eval` خام پایتون استفاده نمی‌شود.
+
+| محافظ DoS | محدودیت |
+|---|---:|
+| حداکثر طول عبارت | ۲۰۰ نویسه |
+| حداکثر تعداد گره‌های AST | ۱۰۰ |
+| حداکثر توان صحیح | ۱۰٬۰۰۰، همراه با تخمین تعداد ارقام پیش از محاسبه |
+| حداکثر اندازه‌ی قدرمطلق نتیجه | `1e300`، با بررسی پس از هر عملیات |
+
+خطاهایی مانند تقسیم بر صفر، عبارت ناقص، دامنه‌ی نامعتبر تابع و نتیجه‌ی بیش‌ازحد بزرگ،
+به‌صورت کد خطا و پیام مناسب برگردانده می‌شوند، نه استثنای کنترل‌نشده.
+اعداد صحیح دقیق باقی می‌مانند و اعشار با ۱۲ رقم معنادار قالب‌بندی می‌شوند.
+برای کاربر فارسی، ارقام و جداکننده‌ی اعشار فارسی نمایش داده می‌شود.
+
+موارد پشتیبانی‌نشده شامل باقی‌مانده، تقسیم صحیح، توابع مثلثاتی و متغیرها هستند.
+خود ابزار جداکننده‌ی هزارگان ASCII مانند `1,000` را حذف نمی‌کند؛ استخراجگر ممکن است
+در درخواست‌های مسئله‌ی کلامی آن را نرمال‌سازی کند.
+
+### مدیریت خطا و فرضیات طراحی
+
+- ورودی خالی و ورودی بزرگ‌تر از `MAX_INPUT_CHARS` پیش از فراخوانی LLM رد می‌شوند.
+- در درخواست شفاف‌سازی، سؤال مسیریاب بدون فراخوانی دیگر LLM برگردانده می‌شود.
+- موارد `no_skill`، اطمینان پایین و خروجی نامعتبر مسیریاب به پاسخ تلاش‌محور
+  `general_chat` می‌روند. مقدار اطمینان سیگنالی کالیبره‌نشده است؛ شفاف‌سازی و برنامه‌ی خالی
+  معیارهای اصلی تصمیم‌اند.
+- خروجی مسیریاب با Pydantic اعتبارسنجی می‌شود. در صورت نامعتبر بودن، مدل یک فرصت اصلاح دارد؛
+  اگر پاسخ دوم هم نامعتبر باشد، fallback اجرا می‌شود.
+- خطاهای شبکه و محدودیت نرخ با backoff نمایی دوباره امتحان می‌شوند. اگر سرویس همچنان
+  در دسترس نباشد، پیام دوزبانه‌ی عدم دسترسی نمایش داده می‌شود.
+- پاسخ خالی مدل یک‌بار دیگر امتحان می‌شود. خطاهای غیرمنتظره ثبت می‌شوند و پیام کوتاهی به
+  کاربر نمایش داده می‌شود؛ حلقه‌ی CLI/UI فعال می‌ماند.
+
+فرضیات رفتاری نسخه‌ی فعلی:
+
+۱. اگر زبان مقصد ترجمه مشخص نشود، فارسی به انگلیسی و زبان‌های دیگر به فارسی ترجمه می‌شوند.
+۲. خلاصه‌ی پیش‌فرض ۲ تا ۴ جمله یا برای متن چندموضوعی ۳ تا ۵ مورد است و از متن اصلی کوتاه‌تر می‌ماند.
+۳. محاسبه → ترجمه زنجیره‌ی معتبری است. زنجیره‌های نامعنا مانند خلاصه‌سازی → ماشین‌حساب
+   ساخته نمی‌شوند؛ اگر عبارتی استخراج نشود، ماشین‌حساب پیام روشنی می‌دهد.
+۴. زبان پاسخ با زبان کاربر هماهنگ است، جز خروجی مهارت مترجم که به زبان مقصد است.
+۵. خروجی ماشین‌حساب برای کاربر فارسی با ارقام فارسی نمایش داده می‌شود.
+۶. هر درخواست مستقل است و حافظه‌ی مکالمه وجود ندارد. ورودی از CLI، فایل UTF-8، stdin یا
+   حلقه‌ی تعاملی دریافت می‌شود.
+۷. سقف پیش‌فرض ورودی ۸۰۰۰ نویسه و قابل تنظیم است.
+۸. محاسبات نیازمند داده‌ی زنده یا بیرونی (مانند نرخ ارز یا قیمت روز) به `general_chat`
+   مربوط‌اند، نه ماشین‌حساب.
+
 #### نمونه درخواست‌ها
 
 | پیام | مسیر مورد انتظار |
@@ -552,7 +777,7 @@ Text:
 
 در فرایند توسعه، از دستیار کدنویسی کلاد برای کمک در پیاده‌سازی، رفع خطا و
 مستندسازی استفاده شده است. طراحی نهایی، یکپارچه‌سازی کد، آزمون‌ها و تصمیم‌های پروژه
-توسط نویسنده بررسی و انجام شده‌اند.
+توسط توسعه دهنده بررسی و انجام شده‌اند.
 
 </div>
 
