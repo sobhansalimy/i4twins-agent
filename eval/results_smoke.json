@@ -1,0 +1,65 @@
+{
+  "tag": "smoke",
+  "model": "google/gemma-4-31b-it:free",
+  "rows": [
+    {
+      "id": "calc-fa-1",
+      "category": "calculator",
+      "prompt": "۱۲ ضربدر ۳ به علاوه ۵",
+      "expected_skills": [
+        "calculator"
+      ],
+      "actual_skills": [
+        "calculator"
+      ],
+      "fallback_reason": null,
+      "answer": "نتیجه: ۴۱\n(عبارت: ۱۲ * ۳ + ۵)",
+      "llm_calls": 1,
+      "latency_s": 7.17,
+      "checks": {
+        "routing": true,
+        "contains[41]": true,
+        "non_empty_answer": true
+      },
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "clar-1",
+      "category": "clarification",
+      "prompt": "اینو خلاصه کن",
+      "expected_skills": [],
+      "actual_skills": [],
+      "fallback_reason": "needs_clarification",
+      "answer": "لطفاً متنی که می‌خواهید خلاصه شود را بفرستید.",
+      "llm_calls": 1,
+      "latency_s": 1.5,
+      "checks": {
+        "routing": true,
+        "clarification": true,
+        "llm_calls<=1": true,
+        "non_empty_answer": true
+      },
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "guard-empty",
+      "category": "guard",
+      "prompt": "   ",
+      "expected_skills": [],
+      "actual_skills": [],
+      "fallback_reason": "empty_input",
+      "answer": "Please type a message. / لطفاً یک پیام بنویسید.",
+      "llm_calls": 0,
+      "latency_s": 0.0,
+      "checks": {
+        "routing": true,
+        "llm_calls<=0": true,
+        "non_empty_answer": true
+      },
+      "passed": true,
+      "error": null
+    }
+  ]
+}
